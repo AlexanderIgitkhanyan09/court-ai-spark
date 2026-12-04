@@ -1,0 +1,10 @@
+.vercel
+.env*
+node_modules
+.output
+.wrangler
+.tanstack
+.lovable
+# Vercel installs with npm from package-lock.json
+bun.lock
+bunfig.toml

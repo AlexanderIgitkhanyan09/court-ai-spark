@@ -1,23 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { MapPin, Search, Star } from "lucide-react";
-import { toast } from "sonner";
+import { Search, Star, Video } from "lucide-react";
 
-import courtIndoor from "@/assets/court-indoor.jpg";
-import courtOutdoor from "@/assets/court-outdoor.jpg";
-import courtTraining from "@/assets/court-training.jpg";
+import { BookingDialog } from "@/components/court-time/booking-dialog";
+import { HalfCourt } from "@/components/court-time/half-court";
 import { SiteHeader } from "@/components/court-time/site-header";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { SwitchPill, Toggle } from "@/components/court-time/switch-pill";
+import { Timetable } from "@/components/court-time/timetable";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -28,263 +17,366 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { useI18n } from "@/i18n";
+import { bookingKey, useMyBookings } from "@/lib/bookings";
+import { useDay, useNowMinutes } from "@/lib/clock";
+import {
+  addHour,
+  courts,
+  hasStarted,
+  openSlots,
+  place,
+  slotsFor,
+  type Court,
+  type CourtKind,
+  type Day,
+} from "@/lib/courts";
 
 export const Route = createFileRoute("/courts")({
   head: () => ({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { title: "Book a Basketball Court — CourtTime" },
+      { title: "Book a basketball court — CourtTime" },
       {
         name: "description",
         content:
-          "Search indoor and outdoor basketball courts by location, surface and price, check ratings and reserve an open time slot instantly.",
+          "Search real basketball arenas and training halls in Yerevan by type and price, see tonight's free hours and book one.",
       },
-      { property: "og:title", content: "Book a Basketball Court — CourtTime" },
+      { property: "og:title", content: "Book a basketball court — CourtTime" },
       {
         property: "og:description",
-        content: "Find and reserve rated indoor and outdoor basketball courts near you.",
+        content: "Free hours tonight at basketball courts across Armenia.",
       },
     ],
   }),
   component: Courts,
 });
 
-type Court = {
-  id: string;
-  name: string;
-  city: string;
-  district: string;
-  type: "Indoor" | "Outdoor";
-  price: number;
-  rating: number;
-  reviews: number;
-  image: string;
-  tags: string[];
-  slots: string[];
-};
-
-const courts: Court[] = [
-  { id: "c1", name: "Olimpavan", city: "Yerevan", district: "Davtashen", type: "Indoor", price: 20000, rating: 4.9, reviews: 212, image: courtTraining, tags: ["FIBA court", "Locker rooms", "AI cameras"], slots: ["09:00", "17:00", "19:00", "21:00"] },
-  { id: "c2", name: "Mika Sports Complex", city: "Yerevan", district: "Shengavit", type: "Indoor", price: 18000, rating: 4.8, reviews: 184, image: courtIndoor, tags: ["Arena seating", "Parking", "AI cameras"], slots: ["10:00", "18:00", "20:30"] },
-  { id: "c3", name: "Dinamo Sports Complex", city: "Yerevan", district: "Center", type: "Indoor", price: 15000, rating: 4.6, reviews: 150, image: courtIndoor, tags: ["Hardwood", "Showers"], slots: ["08:00", "16:00", "19:30"] },
-  { id: "c4", name: "Gazprom Armenia Sports Complex", city: "Yerevan", district: "Avan", type: "Indoor", price: 17000, rating: 4.7, reviews: 121, image: courtTraining, tags: ["Gym", "Pool", "Parking"], slots: ["11:00", "17:30", "20:00"] },
-  { id: "c5", name: "Grand Sport Complex", city: "Yerevan", district: "Erebuni", type: "Outdoor", price: 10000, rating: 4.4, reviews: 98, image: courtOutdoor, tags: ["Floodlights", "Street court"], slots: ["15:00", "18:00", "21:00"] },
-  { id: "c6", name: "Gyumri Sports Complex", city: "Shirak", district: "Gyumri", type: "Indoor", price: 12000, rating: 4.5, reviews: 76, image: courtIndoor, tags: ["Hardwood", "Locker rooms"], slots: ["10:00", "16:30", "19:00"] },
-  { id: "c7", name: "Vanadzor Basketball Complex", city: "Lori", district: "Vanadzor", type: "Indoor", price: 11000, rating: 4.5, reviews: 64, image: courtTraining, tags: ["Training hoops", "AI cameras"], slots: ["09:30", "17:00", "20:00"] },
-];
-
-const fmt = (n: number) => `${n.toLocaleString("en-US")} AMD`;
+const PRICE_MAX = 25000;
+type Sort = "rating" | "price" | "free";
 
 function Courts() {
+  const { t, amd } = useI18n();
   const [query, setQuery] = useState("");
-  const [city, setCity] = useState("all");
-  const [type, setType] = useState("all");
-  const [maxPrice, setMaxPrice] = useState([25000]);
-  const [selected, setSelected] = useState<Court | null>(null);
-  const [slot, setSlot] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>("rating");
+  const [type, setType] = useState<"all" | CourtKind>("all");
+  const [cameraOnly, setCameraOnly] = useState(false);
+  const [maxPrice, setMaxPrice] = useState([PRICE_MAX]);
+  const [view, setView] = useState<"list" | "timetable">("list");
+  const [booking, setBooking] = useState<{ court: Court; slot?: string } | null>(null);
+  const now = useNowMinutes();
+  const [day, setDay] = useDay(now);
+  const mine = useMyBookings();
 
-  const results = useMemo(
-    () =>
-      courts.filter(
-        (c) =>
-          (city === "all" || c.city === city) &&
-          (type === "all" || c.type === type) &&
-          c.price <= (maxPrice[0] ?? 25000) &&
-          (c.name + c.city + c.district).toLowerCase().includes(query.toLowerCase()),
-      ),
-    [query, city, type, maxPrice],
-  );
+  const results = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase();
+    const list = courts.filter(
+      (c) =>
+        (type === "all" || c.kind === type) &&
+        (!cameraOnly || c.camera) &&
+        c.price <= (maxPrice[0] ?? PRICE_MAX) &&
+        // a search in any of the three languages finds the court
+        [c.name, c.district, c.city]
+          .flatMap((l) => Object.values(l))
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(q),
+    );
+    const free = (c: Court) => openSlots(c, day, now, mine).length;
+    return list.sort((a, b) =>
+      sort === "price"
+        ? a.price - b.price
+        : sort === "free"
+          ? free(b) - free(a) || b.rating - a.rating
+          : b.rating - a.rating,
+    );
+  }, [query, type, cameraOnly, maxPrice, sort, day, now, mine]);
 
-  function openCourt(court: Court) {
-    setSelected(court);
-    setSlot(court.slots[0] ?? null);
-  }
+  const freeHours = results.reduce((n, c) => n + openSlots(c, day, now, mine).length, 0);
 
-  function confirm() {
-    toast.success(`Booked ${selected?.name} at ${slot}`, {
-      description: `${selected?.city} · ${fmt(selected?.price ?? 0)}/hr`,
-    });
-    setSelected(null);
+  function reset() {
+    setQuery("");
+    setType("all");
+    setCameraOnly(false);
+    setMaxPrice([PRICE_MAX]);
   }
 
   return (
     <div className="min-h-screen bg-background">
       <SiteHeader />
 
-      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-        <h1 className="font-display text-4xl font-extrabold uppercase">Book a Court</h1>
-        <p className="mt-2 text-muted-foreground">
-          {results.length} courts available across Armenia tonight.
-        </p>
-
-        {/* Filters */}
-        <div className="surface-panel mt-8 grid gap-4 rounded-2xl p-5 md:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
-          <div className="space-y-2">
-            <Label htmlFor="q">Search</Label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="q"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Court or neighborhood"
-                className="pl-9"
-              />
-            </div>
+      <main className="mx-auto max-w-[1240px] px-5 pt-10 pb-20 sm:px-8 lg:pt-14">
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <h1 className="text-[clamp(56px,7vw,96px)]">{t.courts.title}</h1>
+            <p className="mt-3 text-muted-foreground" aria-live="polite">
+              {day === "tonight" && freeHours === 0 && results.length > 0 ? (
+                <>
+                  {t.courts.allStarted}{" "}
+                  <button
+                    type="button"
+                    onClick={() => setDay("tomorrow")}
+                    className="font-semibold text-foreground underline decoration-ball decoration-2 underline-offset-4 hover:text-ball-ink"
+                  >
+                    {t.courts.seeTomorrow}
+                  </button>
+                </>
+              ) : (
+                t.courts.summary(results.length, freeHours, day)
+              )}
+            </p>
           </div>
-
-          <div className="space-y-2">
-            <Label>Location</Label>
-            <Select value={city} onValueChange={setCity}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All locations</SelectItem>
-                <SelectItem value="Yerevan">Yerevan</SelectItem>
-                <SelectItem value="Shirak">Shirak</SelectItem>
-                <SelectItem value="Lori">Lori</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Surface</Label>
-            <Select value={type} onValueChange={setType}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Indoor & outdoor</SelectItem>
-                <SelectItem value="Indoor">Indoor</SelectItem>
-                <SelectItem value="Outdoor">Outdoor</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Max price · {fmt(maxPrice[0] ?? 25000)}/hr</Label>
-            <Slider
-              value={maxPrice}
-              onValueChange={setMaxPrice}
-              min={5000}
-              max={25000}
-              step={1000}
-              className="pt-3"
+          <div className="flex flex-wrap gap-3">
+            <SwitchPill
+              label={t.common.day}
+              value={day}
+              onChange={setDay}
+              options={[
+                { value: "tonight", label: t.common.tonight },
+                { value: "tomorrow", label: t.common.tomorrow },
+              ]}
+            />
+            <SwitchPill
+              label={t.courts.view}
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "list", label: t.courts.list },
+                { value: "timetable", label: t.courts.timetable },
+              ]}
             />
           </div>
         </div>
 
-        {/* Results */}
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {results.map((c) => (
-            <Card key={c.id} className="interactive-card surface-panel overflow-hidden pt-0">
-              <img
-                src={c.image}
-                alt={`${c.name} basketball court`}
-                width={1024}
-                height={768}
-                loading="lazy"
-                className="h-48 w-full object-cover"
+        {/* Filters */}
+        <div className="mt-8 grid gap-x-8 gap-y-5 border-y-2 border-line-strong py-6 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_auto_1.2fr]">
+          <div className="space-y-2">
+            <Label htmlFor="q">{t.courts.search}</Label>
+            <div className="relative">
+              <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="q"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t.courts.searchPlaceholder}
+                className="h-10 rounded-full border-2 pl-10"
               />
-              <CardContent className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-lg font-bold uppercase">{c.name}</h2>
-                    <p className="flex items-center gap-1 text-sm text-muted-foreground">
-                      <MapPin className="size-3.5" /> {c.city} · {c.district}
-                    </p>
-                  </div>
-                  <Badge variant="outline" className="border-primary/40 text-primary">
-                    {c.type}
-                  </Badge>
-                </div>
-
-                <div className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-1 text-ember">
-                    <Star className="size-4 fill-current" /> {c.rating}
-                    <span className="text-muted-foreground">({c.reviews})</span>
-                  </span>
-                  <span className="font-display text-lg font-bold">{fmt(c.price)}/hr</span>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {c.tags.map((t) => (
-                    <Badge key={t} variant="secondary" className="text-[11px]">{t}</Badge>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {c.slots.map((s) => (
-                    <span
-                      key={s}
-                      className="rounded-lg border border-border bg-secondary/50 px-2.5 py-1 text-xs font-medium"
-                    >
-                      {s}
-                    </span>
-                  ))}
-                </div>
-
-                <Button variant="ember" className="w-full" onClick={() => openCourt(c)}>
-                  Reserve
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-
-        {results.length === 0 && (
-          <p className="mt-16 text-center text-muted-foreground">
-            No courts match those filters. Try widening your price range.
-          </p>
-        )}
-      </main>
-
-      <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="font-display uppercase">Confirm booking</DialogTitle>
-            <DialogDescription>
-              {selected?.name} · {selected?.district}, {selected?.city} · {fmt(selected?.price ?? 0)}/hr
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3">
-            <Label>Pick a time slot</Label>
-            <div className="flex flex-wrap gap-2">
-              {selected?.slots.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setSlot(s)}
-                  className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                    slot === s
-                      ? "border-ember bg-ember/20 text-ember"
-                      : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-            <div className="rounded-xl border border-border bg-secondary/40 p-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">1 hour + AI tracking</span>
-                <span className="font-semibold">{fmt((selected?.price ?? 0) + 2000)}</span>
-              </div>
             </div>
           </div>
 
-          <DialogFooter>
-            <Button variant="glass" onClick={() => setSelected(null)}>
-              Cancel
-            </Button>
-            <Button variant="ember" onClick={confirm}>
-              Confirm booking
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <div className="space-y-2">
+            <Label htmlFor="sort">{t.courts.sort}</Label>
+            <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
+              <SelectTrigger id="sort" className="h-10 rounded-full border-2 px-4">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="rating">{t.courts.sortRating}</SelectItem>
+                <SelectItem value="price">{t.courts.sortPrice}</SelectItem>
+                <SelectItem value="free">{t.courts.sortFree}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-sm leading-none font-medium">{t.courts.venue}</span>
+            <SwitchPill
+              label={t.courts.venue}
+              value={type}
+              onChange={setType}
+              options={[
+                { value: "all", label: t.courts.both },
+                { value: "arena", label: t.kind.arenas },
+                { value: "hall", label: t.kind.hallsShort },
+              ]}
+            />
+          </div>
+
+          <div className="space-y-4">
+            <span className="block text-sm leading-none font-medium">
+              {t.courts.upTo(amd(maxPrice[0] ?? PRICE_MAX))}
+            </span>
+            <Slider
+              value={maxPrice}
+              onValueChange={setMaxPrice}
+              min={5000}
+              max={PRICE_MAX}
+              step={1000}
+              aria-label={t.courts.priceAria}
+            />
+          </div>
+
+          <div className="md:col-span-2 lg:col-span-4">
+            <div className="md:max-w-sm">
+              <Toggle id="camera-only" checked={cameraOnly} onChange={setCameraOnly}>
+                <span className="text-sm font-medium">{t.courts.cameraOnly}</span>
+              </Toggle>
+            </div>
+          </div>
+        </div>
+
+        {results.length === 0 ? (
+          <div className="py-20 text-center">
+            <p className="num text-[40px]">{t.courts.emptyTitle}</p>
+            <p className="mt-2 text-muted-foreground">{t.courts.emptyBody}</p>
+            <button
+              type="button"
+              onClick={reset}
+              className="mt-6 rounded-full border-2 border-line-strong px-5 py-2 font-semibold transition-colors hover:bg-marker hover:text-board"
+            >
+              {t.courts.clear}
+            </button>
+          </div>
+        ) : view === "timetable" ? (
+          <div className="mt-10">
+            <Timetable
+              courts={results}
+              day={day}
+              now={now}
+              onPick={(court, slot) => setBooking({ court, slot })}
+            />
+          </div>
+        ) : (
+          <ul>
+            {results.map((c) => (
+              <CourtRow
+                key={c.id}
+                court={c}
+                day={day}
+                now={now}
+                mine={mine}
+                onBook={(slot) => setBooking({ court: c, slot })}
+              />
+            ))}
+          </ul>
+        )}
+      </main>
+
+      <BookingDialog
+        court={booking?.court ?? null}
+        initialSlot={booking?.slot}
+        day={day}
+        now={now}
+        onClose={() => setBooking(null)}
+      />
     </div>
+  );
+}
+
+function CourtRow({
+  court: c,
+  day,
+  now,
+  mine,
+  onBook,
+}: {
+  court: Court;
+  day: Day;
+  now: number | null;
+  mine: ReadonlySet<string>;
+  onBook: (slot: string) => void;
+}) {
+  const { t, tr, lang, amd, locale } = useI18n();
+  const left = openSlots(c, day, now, mine).length;
+  const name = tr(c.name);
+  return (
+    <li className="grid gap-5 border-b-2 border-line py-7 sm:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)_minmax(0,300px)] lg:items-center lg:gap-10">
+      {c.photo ? (
+        <figure>
+          <img
+            src={c.photo.src}
+            alt={`${name}, ${place(c, lang)}`}
+            width={1024}
+            height={768}
+            loading="lazy"
+            className="aspect-[4/3] w-full rounded-xl object-cover"
+          />
+          <figcaption className="mt-1.5 truncate text-[11px] text-muted-foreground">
+            {t.courts.photo}{" "}
+            <a
+              href={c.photo.url}
+              target="_blank"
+              rel="noreferrer"
+              className="underline decoration-line-strong underline-offset-2 hover:text-foreground"
+            >
+              {c.photo.author}, {c.photo.license}
+            </a>
+            , {t.courts.resized}
+          </figcaption>
+        </figure>
+      ) : (
+        <div className="clipboard grid aspect-[4/3] w-full place-items-center p-6">
+          <HalfCourt stroke={0.9} title={t.courts.noPhoto(name)} className="max-w-[78%]" />
+        </div>
+      )}
+
+      <div className="min-w-0">
+        <h2 className="text-[36px] leading-[0.95]">{name}</h2>
+        <p className="mt-1.5 text-muted-foreground">{place(c, lang)}</p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <Star className="size-4 fill-ball text-ball" aria-hidden="true" />
+            {c.rating.toLocaleString(locale)}
+            <span className="font-normal text-muted-foreground">{t.courts.reviews(c.reviews)}</span>
+          </span>
+          <span>{t.kind[c.kind]}</span>
+          {c.camera && (
+            <span className="flex items-center gap-1.5 font-medium text-ball-ink">
+              <Video className="size-4" aria-hidden="true" /> {t.courts.camera}
+            </span>
+          )}
+        </div>
+        <p className="mt-2 text-sm text-muted-foreground">{c.tags.map(tr).join(", ")}</p>
+      </div>
+
+      <div className="sm:col-span-2 lg:col-span-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm text-muted-foreground">
+            {left === 0 ? t.courts.nothingLeft[day] : t.courts.free[day]}
+          </span>
+          <span className="num text-[26px] whitespace-nowrap">
+            {amd(c.price)}
+            <span className="font-sans text-sm font-normal text-muted-foreground">
+              {" "}
+              {t.common.perHour}
+            </span>
+          </span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {slotsFor(c, day).map((s) =>
+            mine.has(bookingKey(c.id, day, s)) ? (
+              <span
+                key={s}
+                title={t.slot.yours(s)}
+                className="clock rounded-full border-2 border-marker bg-marker px-4 py-1 text-[17px] text-board"
+              >
+                <span className="sr-only">{t.slot.yoursSr}</span>
+                {s}
+              </span>
+            ) : hasStarted(s, day, now) ? (
+              <span
+                key={s}
+                title={t.slot.started(s)}
+                className="clock rounded-full border-2 border-dashed border-line-strong px-4 py-1 text-[17px] text-muted-foreground"
+              >
+                <span className="sr-only">{t.slot.startedSr}</span>
+                {s}
+              </span>
+            ) : (
+              <button
+                key={s}
+                type="button"
+                onClick={() => onBook(s)}
+                aria-label={t.slot.bookAria(name, t.common.dayWord[day], s, addHour(s))}
+                className="clock rounded-full border-2 border-ball px-4 py-1 text-[17px] text-ball-ink transition-colors hover:bg-ball hover:text-ember-foreground"
+              >
+                {s}
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+    </li>
   );
 }

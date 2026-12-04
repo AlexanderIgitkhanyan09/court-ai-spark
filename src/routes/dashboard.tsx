@@ -1,237 +1,419 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Crosshair, Gauge, MoveUp, TrendingUp } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
-import { AppSidebar } from "@/components/court-time/app-sidebar";
 import { ArmeniaLeaderboard } from "@/components/court-time/armenia-leaderboard";
 import { ArmeniaMap } from "@/components/court-time/armenia-map";
-import { regions, type RegionId } from "@/lib/armenia";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ShotChart, type ShotFilter } from "@/components/court-time/shot-chart";
+import { SiteHeader } from "@/components/court-time/site-header";
+import { SwitchPill } from "@/components/court-time/switch-pill";
+import { useI18n } from "@/i18n";
+import { ME_ID, players, regions, type RegionId } from "@/lib/armenia";
+import { courtById } from "@/lib/courts";
+import { ME } from "@/lib/player";
+import { height, speed, useUnits, type Units } from "@/lib/prefs";
+import { SEASON_SHOTS, shotSummary, zoneStats, type ZoneId } from "@/lib/shots";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { title: "Player Analytics Dashboard — CourtTime" },
+      { title: "My stats — CourtTime" },
       {
         name: "description",
         content:
-          "Track shot accuracy, max speed, vertical jump, shooting heatmaps and game-by-game performance trends in the CourtTime dashboard.",
+          "Shot chart, zone percentages, top speed, vertical and game-by-game trends from every tracked CourtTime session.",
       },
-      { property: "og:title", content: "Player Analytics Dashboard — CourtTime" },
+      { property: "og:title", content: "My stats — CourtTime" },
       {
         property: "og:description",
-        content: "AI-powered basketball metrics, shooting heatmap and performance trends.",
+        content: "Shot chart, zones and game-by-game trends from tracked sessions.",
       },
     ],
   }),
   component: Dashboard,
 });
 
-const metrics = [
-  { label: "Shot Accuracy", value: "64.2%", delta: "+4.1%", icon: Crosshair, hint: "Last 5 games" },
-  { label: "Max Speed", value: "18.4 mph", delta: "+0.6", icon: Gauge, hint: "Season best" },
-  { label: "Vertical Jump", value: "34.1 in", delta: "+1.3", icon: MoveUp, hint: "Measured Tue" },
-  { label: "Efficiency", value: "21.8 PER", delta: "+2.4", icon: TrendingUp, hint: "Rolling avg" },
+/* last seven tracked games */
+const games = [
+  { date: new Date(2026, 9, 28), fg: 56, kmh: 27.9, vert: 79 },
+  { date: new Date(2026, 10, 4), fg: 59, kmh: 28.3, vert: 80 },
+  { date: new Date(2026, 10, 7), fg: 57, kmh: 28.1, vert: 81 },
+  { date: new Date(2026, 10, 14), fg: 64, kmh: 28.8, vert: 82 },
+  { date: new Date(2026, 10, 18), fg: 68, kmh: 29.1, vert: 83 },
+  { date: new Date(2026, 10, 25), fg: 62, kmh: 29.0, vert: 82 },
+  { date: new Date(2026, 11, 1), fg: 66, kmh: 29.4, vert: 84 },
 ];
 
-const trend = [
-  { game: "G1", accuracy: 48, speed: 15.9 },
-  { game: "G2", accuracy: 54, speed: 16.4 },
-  { game: "G3", accuracy: 51, speed: 16.1 },
-  { game: "G4", accuracy: 59, speed: 17.2 },
-  { game: "G5", accuracy: 62, speed: 17.8 },
-  { game: "G6", accuracy: 58, speed: 18.0 },
-  { game: "G7", accuracy: 66, speed: 18.4 },
-];
+const LAST_COURT = courtById("c1");
 
-type Zone = { id: string; label: string; x: number; y: number; pct: number; att: number };
-
-const zones: Zone[] = [
-  { id: "z1", label: "Left corner 3", x: 10, y: 80, pct: 41, att: 58 },
-  { id: "z2", label: "Right corner 3", x: 90, y: 80, pct: 38, att: 44 },
-  { id: "z3", label: "Left wing 3", x: 20, y: 44, pct: 35, att: 71 },
-  { id: "z4", label: "Right wing 3", x: 80, y: 44, pct: 44, att: 66 },
-  { id: "z5", label: "Top of key", x: 50, y: 34, pct: 39, att: 92 },
-  { id: "z6", label: "Left elbow", x: 33, y: 62, pct: 52, att: 48 },
-  { id: "z7", label: "Right elbow", x: 67, y: 62, pct: 49, att: 53 },
-  { id: "z8", label: "Paint", x: 50, y: 74, pct: 71, att: 140 },
-  { id: "z9", label: "Restricted", x: 50, y: 87, pct: 79, att: 168 },
-];
-
-function zoneColor(pct: number) {
-  if (pct >= 65) return "bg-ember/70 border-ember";
-  if (pct >= 45) return "bg-ember/35 border-ember/60";
-  return "bg-primary/35 border-primary/60";
+function Spark({ values, className }: { values: number[]; className?: string }) {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const coords = values.map(
+    (v, i) => [(i / (values.length - 1)) * 100, 28 - ((v - min) / (max - min || 1)) * 24] as const,
+  );
+  const last = coords[coords.length - 1]!;
+  return (
+    <svg viewBox="-4 0 108 32" className={cn("h-8 w-28", className)} aria-hidden="true">
+      <polyline
+        points={coords.map((c) => c.join(",")).join(" ")}
+        fill="none"
+        stroke="var(--line-strong)"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <circle cx={last[0]} cy={last[1]} r="3.2" fill="var(--ball)" />
+    </svg>
+  );
 }
 
 function Dashboard() {
-  const [active, setActive] = useState<Zone>(zones[8]!);
+  const [units, setUnits] = useUnits();
+  const { t, tr, num, shortDate } = useI18n();
+  const u = t.common.unit;
+  const [view, setView] = useState<"shots" | "zones">("zones");
+  const [filter, setFilter] = useState<ShotFilter>("all");
+  const [zone, setZone] = useState<ZoneId | null>(null);
   const [regionId, setRegionId] = useState<RegionId>("yerevan");
+
+  const season = shotSummary(SEASON_SHOTS);
+  const stats = useMemo(() => zoneStats(SEASON_SHOTS), []);
+  const threePct = Math.round((season.threeMade / season.threeAtt) * 100);
+  const nationalRank =
+    [...players].sort((a, b) => b.points - a.points).findIndex((p) => p.id === ME_ID) + 1;
+
+  const sp = speed(ME.topSpeedKmh, units, u);
+  const vj = height(ME.verticalCm, units, u);
+  const vjGain = height(ME.verticalCm - games[0]!.vert, units, u);
+
+  const strip = [
+    {
+      label: t.common.fieldGoals,
+      value: `${season.pct}%`,
+      note: t.stats.seasonOf(season.made, season.att),
+      spark: games.map((g) => g.fg),
+    },
+    {
+      label: t.common.threes,
+      value: `${threePct}%`,
+      note: t.stats.seasonOf(season.threeMade, season.threeAtt),
+      spark: [39, 42, 41, 46, 49, 44, threePct],
+    },
+    {
+      label: t.common.topSpeed,
+      value: num(Number(sp.value)),
+      unit: sp.unit,
+      note: t.stats.seasonBest(shortDate(games[games.length - 1]!.date)),
+      spark: games.map((g) => g.kmh),
+    },
+    {
+      label: t.common.vertical,
+      value: num(Number(vj.value)),
+      unit: vj.unit,
+      note: t.stats.upSince(num(Number(vjGain.value)), vjGain.unit),
+      spark: games.map((g) => g.vert),
+    },
+  ];
+
+  const selected = zone ? stats.find((s) => s.id === zone) : null;
   const region = regions.find((r) => r.id === regionId)!;
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
+    <div className="min-h-screen bg-background">
+      <SiteHeader />
 
-      <main className="min-w-0 flex-1 px-4 py-8 sm:px-8">
-        <header className="flex flex-wrap items-end justify-between gap-4">
+      <main className="mx-auto max-w-[1240px] px-5 pt-10 pb-20 sm:px-8 lg:pt-14">
+        <header className="flex flex-wrap items-end justify-between gap-6">
           <div>
-            <h1 className="font-display text-3xl font-extrabold uppercase">Dashboard</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Marcus Ellison · Guard · last session 2 days ago
+            <h1 className="text-[clamp(52px,6.5vw,88px)]">{t.stats.title(tr(ME.possessive))}</h1>
+            <p className="mt-3 max-w-xl text-muted-foreground">
+              {t.stats.lede(
+                tr(ME.position),
+                tr(ME.tier),
+                nationalRank,
+                ME.sessions,
+                tr(LAST_COURT.name),
+              )}
             </p>
           </div>
-          <Badge variant="outline" className="border-ember/50 bg-ember/10 text-ember">
-            Gold II · Top 8% in region
-          </Badge>
+          <SwitchPill
+            label={t.common.units}
+            value={units}
+            onChange={setUnits}
+            options={[
+              { value: "metric", label: t.common.metric },
+              { value: "imperial", label: t.common.imperial },
+            ]}
+          />
         </header>
 
-        <section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {metrics.map((m) => (
-            <Card key={m.label} className="interactive-card surface-panel">
-              <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  {m.label}
-                </CardTitle>
-                <m.icon className="size-4 text-primary" />
-              </CardHeader>
-              <CardContent>
-                <p className="font-display text-3xl font-bold">{m.value}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  <span className="font-semibold text-success">{m.delta}</span> · {m.hint}
-                </p>
-              </CardContent>
-            </Card>
+        {/* scoreboard strip */}
+        <dl className="mt-10 grid grid-cols-2 border-y-2 border-line-strong lg:grid-cols-4">
+          {strip.map((m, i) => (
+            <div
+              key={m.label}
+              className={cn(
+                "flex flex-col gap-1 py-5 pr-4",
+                i % 2 === 1 && "border-l-2 border-line pl-5",
+                i >= 2 && "border-t-2 border-line lg:border-t-0",
+                i === 2 && "lg:border-l-2 lg:pl-5",
+              )}
+            >
+              <dt className="text-sm text-muted-foreground">{m.label}</dt>
+              <dd className="flex items-end justify-between gap-3">
+                <span className="num text-[clamp(44px,5vw,64px)] leading-[0.9]">
+                  {m.value}
+                  {m.unit && (
+                    <span className="ml-1.5 font-sans text-base font-medium text-muted-foreground">
+                      {m.unit}
+                    </span>
+                  )}
+                </span>
+                <Spark values={m.spark} className="mb-1 hidden sm:block" />
+              </dd>
+              <dd className="text-[13px] text-muted-foreground">{m.note}</dd>
+            </div>
           ))}
-        </section>
+        </dl>
 
-        <section className="mt-6 grid gap-6 xl:grid-cols-[1.05fr_1fr]">
-          {/* Heatmap */}
-          <Card className="surface-panel">
-            <CardHeader>
-              <CardTitle className="font-display uppercase">Shooting Heatmap</CardTitle>
+        {/* shot chart + zones */}
+        <section className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+          <div className="clipboard p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-[34px]">{t.stats.whereFrom}</h2>
+              <SwitchPill
+                size="sm"
+                label={t.stats.chartView}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "zones", label: t.stats.zones },
+                  { value: "shots", label: t.stats.everyShot },
+                ]}
+              />
+            </div>
+            <div className="mt-4">
+              <ShotChart
+                shots={SEASON_SHOTS}
+                view={view}
+                stats={stats}
+                filter={filter}
+                selected={zone}
+                onSelectZone={(z) => setZone((cur) => (cur === z ? null : z))}
+                title={t.stats.seasonChart(season.pct)}
+              />
+            </div>
+            <div className="mt-4 flex min-h-9 flex-wrap items-center justify-between gap-3 text-[13px] text-muted-foreground">
+              {view === "zones" ? (
+                <span className="flex items-center gap-2">
+                  {t.stats.cold}
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-32 rounded-full"
+                    style={{
+                      background:
+                        "linear-gradient(90deg, color-mix(in oklab, var(--ball) 10%, var(--wash)), var(--ball))",
+                    }}
+                  />
+                  {t.stats.hot}
+                </span>
+              ) : (
+                <SwitchPill
+                  size="sm"
+                  label={t.common.showShots}
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "all", label: t.common.all },
+                    { value: "made", label: t.common.makes },
+                    { value: "missed", label: t.common.misses },
+                  ]}
+                />
+              )}
+              <span>{t.stats.pickZone}</span>
+            </div>
+          </div>
+
+          <div>
+            <div aria-live="polite" className="border-b-2 border-line-strong pb-5">
               <p className="text-sm text-muted-foreground">
-                Tap a zone to inspect attempts and conversion.
+                {selected ? tr(selected.label) : t.stats.wholeSeason}
               </p>
-            </CardHeader>
-            <CardContent>
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-border bg-[image:var(--gradient-surface)] grid-court">
-                {/* court markings */}
-                <div className="absolute inset-x-[8%] bottom-0 top-[6%] rounded-t-[50%/22%] border-2 border-border/70" />
-                <div className="absolute bottom-0 left-1/2 h-[42%] w-[26%] -translate-x-1/2 border-2 border-b-0 border-border/70" />
-                <div className="absolute bottom-[42%] left-1/2 size-[15%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-border/70" />
-                <div className="absolute bottom-[6%] left-1/2 size-3 -translate-x-1/2 rounded-full border-2 border-ember" />
-
-                {zones.map((z) => (
-                  <button
-                    key={z.id}
-                    onClick={() => setActive(z)}
-                    aria-label={`${z.label}, ${z.pct}%`}
-                    style={{ left: `${z.x}%`, top: `${z.y}%` }}
-                    className={`absolute grid size-14 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-xs font-bold transition-transform hover:scale-110 ${zoneColor(
-                      z.pct,
-                    )} ${active.id === z.id ? "ring-2 ring-ring" : ""}`}
-                  >
-                    {z.pct}%
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3">
-                <div>
-                  <p className="font-display text-sm font-bold uppercase">{active.label}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {Math.round((active.att * active.pct) / 100)} made / {active.att} attempts
-                  </p>
-                </div>
-                <p className="font-display text-2xl font-bold text-ember">{active.pct}%</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Trend chart */}
-          <Card className="surface-panel">
-            <CardHeader>
-              <CardTitle className="font-display uppercase">Performance Trend</CardTitle>
-              <p className="text-sm text-muted-foreground">Accuracy and top speed, last 7 games.</p>
-            </CardHeader>
-            <CardContent>
-              <div className="h-[320px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={trend} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="4 4" stroke="var(--border)" />
-                    <XAxis dataKey="game" stroke="var(--muted-foreground)" fontSize={12} />
-                    <YAxis stroke="var(--muted-foreground)" fontSize={12} />
-                    <Tooltip
-                      contentStyle={{
-                        background: "var(--popover)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "12px",
-                        color: "var(--popover-foreground)",
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="accuracy"
-                      stroke="var(--chart-1)"
-                      strokeWidth={3}
-                      dot={{ r: 3 }}
-                      name="Accuracy %"
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="speed"
-                      stroke="var(--chart-2)"
-                      strokeWidth={3}
-                      dot={{ r: 3 }}
-                      name="Top speed (mph)"
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
+              <p className={cn("num mt-1 text-[64px] leading-[0.9]", selected && "text-ball-ink")}>
+                {selected ? selected.pct : season.pct}%
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {t.stats.madeFrom(
+                  selected ? selected.made : season.made,
+                  selected ? selected.att : season.att,
+                )}
+              </p>
+            </div>
+            <ul className="mt-2">
+              {stats.map((z) => {
+                const on = zone === z.id;
+                return (
+                  <li key={z.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setZone(on ? null : z.id)}
+                      className={cn(
+                        "grid w-full grid-cols-[minmax(0,1fr)_96px_44px] items-center gap-3 rounded-md border-b border-line px-2.5 py-2 text-left text-sm transition-colors",
+                        on ? "bg-marker text-board" : "hover:bg-muted",
+                      )}
+                    >
+                      <span className="truncate font-medium">{tr(z.label)}</span>
+                      <span
+                        className={cn("relative h-2 rounded-full", on ? "bg-board/25" : "bg-line")}
+                        aria-hidden="true"
+                      >
+                        <span
+                          className="absolute inset-y-0 left-0 rounded-full bg-ball"
+                          style={{ width: `${z.pct}%` }}
+                        />
+                      </span>
+                      <span className="tnum text-right font-semibold">{z.pct}%</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </section>
-        <section className="mt-6 grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-          <Card className="surface-panel">
-            <CardHeader>
-              <CardTitle className="font-display uppercase">Armenia Regions</CardTitle>
-              <p className="text-sm text-muted-foreground">Hover or tap a marz to view its stats.</p>
-            </CardHeader>
-            <CardContent>
-              <div className="h-[360px]">
-                <ArmeniaMap active={regionId} onSelect={setRegionId} />
+
+        <Trend units={units} />
+
+        {/* marz + table */}
+        <section className="mt-16 grid gap-10 border-t-2 border-line-strong pt-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+          <div>
+            <h2 className="text-[40px]">{t.stats.marzLadder}</h2>
+            <p className="mt-2 text-sm text-muted-foreground">{t.stats.marzHint}</p>
+            <div className="mt-4 h-[340px]">
+              <ArmeniaMap active={regionId} onSelect={setRegionId} />
+            </div>
+            <dl className="mt-4 grid grid-cols-3 gap-3 border-t-2 border-line-strong pt-3">
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">
+                  {t.common.courtsLabel(region.courts)}, {tr(region.name)}
+                </dt>
+                <dd className="num text-[30px] leading-none">{region.courts}</dd>
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border border-border bg-secondary/40 p-4 text-center">
-                <div className="col-span-3 font-display text-lg font-bold uppercase text-ember">{region.name}</div>
-                <div><p className="font-display text-xl font-bold">{region.courts}</p><p className="text-xs text-muted-foreground">Courts</p></div>
-                <div><p className="font-display text-xl font-bold">{region.players.toLocaleString("en-US")}</p><p className="text-xs text-muted-foreground">Players</p></div>
-                <div><p className="font-display text-xl font-bold">{region.avgAccuracy}%</p><p className="text-xs text-muted-foreground">Avg accuracy</p></div>
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">
+                  {t.common.playersLabel(region.players)}
+                </dt>
+                <dd className="num text-[30px] leading-none">{num(region.players)}</dd>
               </div>
-            </CardContent>
-          </Card>
-          <Card className="surface-panel">
-            <CardHeader>
-              <CardTitle className="font-display uppercase">Leaderboard</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ArmeniaLeaderboard region={regionId} />
-            </CardContent>
-          </Card>
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">{t.common.avgFieldGoals}</dt>
+                <dd className="num text-[30px] leading-none">{region.avgAccuracy}%</dd>
+              </div>
+            </dl>
+          </div>
+          <ArmeniaLeaderboard region={regionId} highlight={ME_ID} />
         </section>
       </main>
     </div>
+  );
+}
+
+function Trend({ units }: { units: Units }) {
+  const [metric, setMetric] = useState<"fg" | "speed" | "vert">("fg");
+  const { t, num, shortDate } = useI18n();
+  const u = t.common.unit;
+
+  const data = games.map((g) => ({
+    game: shortDate(g.date),
+    value:
+      metric === "fg"
+        ? g.fg
+        : metric === "speed"
+          ? Number(speed(g.kmh, units, u).value)
+          : Number(height(g.vert, units, u).value),
+  }));
+  const unit =
+    metric === "fg" ? "%" : metric === "speed" ? speed(1, units, u).unit : height(1, units, u).unit;
+  const avg = data.reduce((s, d) => s + d.value, 0) / data.length;
+
+  return (
+    <section className="mt-16">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="text-[40px]">{t.stats.lastSeven}</h2>
+          <p className="mt-2 text-sm text-muted-foreground">{t.stats.dashed}</p>
+        </div>
+        <SwitchPill
+          label={t.stats.trendMetric}
+          value={metric}
+          onChange={setMetric}
+          options={[
+            { value: "fg", label: t.common.fieldGoals },
+            { value: "speed", label: t.common.topSpeed },
+            { value: "vert", label: t.common.vertical },
+          ]}
+        />
+      </div>
+      <div className="mt-6 h-[300px] w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 16, right: 16, left: -8, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--line)" />
+            <XAxis
+              dataKey="game"
+              stroke="var(--muted-foreground)"
+              tickLine={false}
+              axisLine={{ stroke: "var(--line-strong)", strokeWidth: 2 }}
+              fontSize={13}
+              tickMargin={10}
+            />
+            <YAxis
+              stroke="var(--muted-foreground)"
+              tickLine={false}
+              axisLine={false}
+              fontSize={13}
+              domain={[(min: number) => Math.floor(min - 2), (max: number) => Math.ceil(max + 2)]}
+              tickFormatter={(v: number) => `${Math.round(v)}`}
+              width={44}
+            />
+            <ReferenceLine y={avg} stroke="var(--line-strong)" strokeDasharray="4 6" />
+            <Tooltip
+              cursor={{ stroke: "var(--line-strong)", strokeWidth: 1 }}
+              formatter={(v: number) => [unit === "%" ? `${num(v)}%` : `${num(v)} ${unit}`, ""]}
+              separator=""
+              contentStyle={{
+                background: "var(--board)",
+                border: "2px solid var(--line-strong)",
+                borderRadius: "12px",
+                color: "var(--marker)",
+                fontFamily: "var(--font-sans)",
+              }}
+              labelStyle={{ fontWeight: 600 }}
+            />
+            <Line
+              type="linear"
+              dataKey="value"
+              stroke="var(--marker)"
+              strokeWidth={2.5}
+              dot={{ r: 4.5, fill: "var(--board)", stroke: "var(--marker)", strokeWidth: 2 }}
+              activeDot={{ r: 6, fill: "var(--ball)", stroke: "var(--ball)" }}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
   );
 }

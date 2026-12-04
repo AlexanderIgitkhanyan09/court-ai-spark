@@ -2,11 +2,14 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.night *));
+@custom-variant night (&:is(.night *));
 
 /*
- * CourtTime design system — dark arena theme with neon blue + energetic orange.
- * All colors are oklch semantic tokens. Never hardcode colors in components.
+ * CourtTime — "coach's clipboard".
+ * Three colours only: board (whiteboard), marker (dry-erase navy), ball (leather orange).
+ * Every other colour is a color-mix tint of those three. Never add a fourth hue.
+ * The Day/Night switch swaps board and marker; ball stays.
  */
 
 @theme inline {
@@ -17,6 +20,15 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+
+  --color-board: var(--board);
+  --color-marker: var(--marker);
+  --color-ball: var(--ball);
+  --color-ball-ink: var(--ball-ink);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-wash: var(--wash);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -39,95 +51,84 @@
   --color-ring-offset-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-foreground: var(--surface-foreground);
-  --color-neon: var(--neon);
-  --color-neon-foreground: var(--neon-foreground);
-  --color-ember: var(--ember);
-  --color-ember-foreground: var(--ember-foreground);
-  --color-success: var(--success);
+  --color-neon: var(--marker);
+  --color-neon-foreground: var(--board);
+  --color-ember: var(--ball);
+  --color-ember-foreground: var(--ball-on);
+  --color-success: var(--ball);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --font-display: "Archivo", "Archivo Black", system-ui, sans-serif;
-  --font-sans: "Inter Tight", system-ui, sans-serif;
+  --color-sidebar: var(--background);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
+  --color-sidebar-accent: var(--muted);
+  --color-sidebar-accent-foreground: var(--foreground);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--ring);
+
+  /* Big Shoulders and Schibsted are Latin only: Armenian and Cyrillic fall through to Noto */
+  --font-display:
+    "Big Shoulders Display", "Noto Sans Armenian", "Noto Sans", "Arial Narrow", system-ui, sans-serif;
+  --font-sans: "Schibsted Grotesk", "Noto Sans Armenian", "Noto Sans", system-ui, sans-serif;
 }
 
 :root {
-  --radius: 0.75rem;
+  --radius: 0.625rem;
 
-  --background: oklch(0.16 0.025 262);
-  --foreground: oklch(0.97 0.005 260);
-  --surface: oklch(0.21 0.03 262);
-  --surface-foreground: oklch(0.97 0.005 260);
-  --card: oklch(0.21 0.03 262);
-  --card-foreground: oklch(0.97 0.005 260);
-  --popover: oklch(0.2 0.03 262);
-  --popover-foreground: oklch(0.97 0.005 260);
+  /* the three */
+  --c-board: #f1f2ee;
+  --c-marker: #18233f;
+  --c-ball: #e9631c;
 
-  --primary: oklch(0.68 0.19 250);
-  --primary-foreground: oklch(0.14 0.03 262);
-  --neon: oklch(0.72 0.18 245);
-  --neon-foreground: oklch(0.14 0.03 262);
-  --ember: oklch(0.72 0.19 45);
-  --ember-foreground: oklch(0.16 0.03 40);
+  /* day board */
+  --board: var(--c-board);
+  --marker: var(--c-marker);
+  --ball: var(--c-ball);
+  --ball-on: var(--c-marker);
+  /* small orange text needs more contrast on the light board */
+  --ball-ink: color-mix(in oklab, var(--c-ball) 72%, var(--c-marker));
+  --line: color-mix(in oklab, var(--marker) 16%, var(--board));
+  --line-strong: color-mix(in oklab, var(--marker) 72%, var(--board));
+  --wash: color-mix(in oklab, var(--marker) 5%, var(--board));
 
-  --secondary: oklch(0.27 0.035 262);
-  --secondary-foreground: oklch(0.95 0.008 260);
-  --muted: oklch(0.26 0.03 262);
-  --muted-foreground: oklch(0.7 0.025 260);
-  --accent: oklch(0.3 0.05 255);
-  --accent-foreground: oklch(0.97 0.005 260);
-  --destructive: oklch(0.6 0.22 25);
-  --destructive-foreground: oklch(0.98 0.005 260);
-  --success: oklch(0.72 0.16 155);
+  --background: var(--board);
+  --foreground: var(--marker);
+  --surface: var(--wash);
+  --surface-foreground: var(--marker);
+  --card: var(--board);
+  --card-foreground: var(--marker);
+  --popover: var(--board);
+  --popover-foreground: var(--marker);
+  --primary: var(--marker);
+  --primary-foreground: var(--board);
+  --secondary: color-mix(in oklab, var(--marker) 8%, var(--board));
+  --secondary-foreground: var(--marker);
+  --muted: color-mix(in oklab, var(--marker) 7%, var(--board));
+  --muted-foreground: color-mix(in oklab, var(--marker) 66%, var(--board));
+  --accent: color-mix(in oklab, var(--marker) 8%, var(--board));
+  --accent-foreground: var(--marker);
+  --destructive: var(--ball);
+  --destructive-foreground: var(--ball-on);
+  --border: var(--line);
+  --input: color-mix(in oklab, var(--marker) 26%, var(--board));
+  --ring: var(--ball);
 
-  --border: oklch(0.32 0.03 260 / 60%);
-  --input: oklch(0.32 0.03 260 / 70%);
-  --ring: oklch(0.68 0.19 250);
-
-  --chart-1: oklch(0.7 0.18 248);
-  --chart-2: oklch(0.72 0.19 45);
-  --chart-3: oklch(0.72 0.16 155);
-  --chart-4: oklch(0.75 0.16 95);
-  --chart-5: oklch(0.65 0.2 310);
-
-  --sidebar: oklch(0.19 0.028 262);
-  --sidebar-foreground: oklch(0.95 0.006 260);
-  --sidebar-primary: oklch(0.68 0.19 250);
-  --sidebar-primary-foreground: oklch(0.14 0.03 262);
-  --sidebar-accent: oklch(0.27 0.035 262);
-  --sidebar-accent-foreground: oklch(0.97 0.005 260);
-  --sidebar-border: oklch(0.32 0.03 260 / 60%);
-  --sidebar-ring: oklch(0.68 0.19 250);
-
-  --gradient-hero: linear-gradient(
-    135deg,
-    oklch(0.68 0.19 250 / 0.85),
-    oklch(0.72 0.19 45 / 0.85)
-  );
-  --gradient-ember: linear-gradient(100deg, oklch(0.74 0.2 55), oklch(0.68 0.2 32));
-  --gradient-neon: linear-gradient(100deg, oklch(0.74 0.17 240), oklch(0.62 0.2 265));
-  --gradient-surface: linear-gradient(
-    160deg,
-    oklch(0.24 0.035 262),
-    oklch(0.18 0.028 262)
-  );
-  --shadow-glow-neon: 0 0 0 1px oklch(0.68 0.19 250 / 0.35), 0 18px 45px -18px oklch(0.68 0.19 250 / 0.75);
-  --shadow-glow-ember: 0 0 0 1px oklch(0.72 0.19 45 / 0.35), 0 18px 45px -18px oklch(0.72 0.19 45 / 0.75);
-  --shadow-card: 0 24px 60px -30px oklch(0.05 0.02 262 / 0.9);
-  --transition-spring: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  --chart-1: var(--marker);
+  --chart-2: var(--ball);
+  --chart-3: color-mix(in oklab, var(--marker) 45%, var(--board));
+  --chart-4: color-mix(in oklab, var(--ball) 50%, var(--board));
+  --chart-5: color-mix(in oklab, var(--marker) 25%, var(--board));
 }
 
-.dark {
+.night {
+  --board: var(--c-marker);
+  --marker: var(--c-board);
+  --ball-on: var(--c-marker);
+  --ball-ink: color-mix(in oklab, var(--c-ball) 82%, var(--c-board));
   color-scheme: dark;
 }
 
@@ -136,64 +137,189 @@
     border-color: var(--color-border);
   }
 
-  html {
-    color-scheme: dark;
-  }
-
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    transition:
+      background-color 0.4s ease,
+      color 0.4s ease;
   }
 
   h1,
   h2,
   h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    font-weight: 800;
+    letter-spacing: -0.005em;
+    line-height: 0.95;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ball);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--ball) 35%, var(--board));
+    color: var(--marker);
   }
 }
 
-@utility text-gradient-ember {
-  background: var(--gradient-ember);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+/* Numbers that should read like a scoreboard */
+@utility num {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0;
 }
 
-@utility text-gradient-neon {
-  background: var(--gradient-neon);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+@utility tnum {
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
-@utility surface-panel {
-  background: var(--gradient-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: var(--shadow-card);
+/* Times of day, set like a gym clock in the condensed face */
+@utility clock {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0.02em;
 }
 
-@utility glow-neon {
-  box-shadow: var(--shadow-glow-neon);
+/* The clipboard board: a slightly washed panel with a painted outline */
+@utility clipboard {
+  background: var(--wash);
+  border: 2px solid var(--line-strong);
+  border-radius: 1.25rem;
 }
 
-@utility glow-ember {
-  box-shadow: var(--shadow-glow-ember);
+/* Hatching for booked / unavailable time */
+@utility hatch {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--marker) 22%, transparent) 0 1.5px,
+    transparent 1.5px 7px
+  );
 }
 
-@utility interactive-card {
-  transition: var(--transition-spring);
-  &:hover {
-    transform: translateY(-6px);
-    box-shadow: var(--shadow-glow-neon);
+/* Court drawing: lines draw themselves once on load */
+@keyframes court-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
-@utility grid-court {
-  background-image:
-    linear-gradient(oklch(0.68 0.19 250 / 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, oklch(0.68 0.19 250 / 0.08) 1px, transparent 1px);
-  background-size: 48px 48px;
+@keyframes mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@utility draw-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: court-draw 1.1s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility fade-in {
+  animation: fade 0.6s ease both;
+}
+
+@utility mark-pop {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mark-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw-line {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .mark-pop {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .fade-in {
+    animation: none;
+  }
+  body {
+    transition: none;
+  }
+}
+
+/*
+ * Armenian and Russian headlines fall back to Noto, which is far wider than Big Shoulders.
+ * Its width axis brings them back to a condensed, scoreboard feel. Unlayered on purpose,
+ * so it wins over the utilities.
+ */
+html:lang(hy) :is(h1, h2, h3, .num, .clock, .font-display),
+html:lang(ru) :is(h1, h2, h3, .num, .clock, .font-display) {
+  font-stretch: 62.5%;
+}
+html:lang(hy) :is(h1, h2, h3),
+html:lang(ru) :is(h1, h2, h3) {
+  line-height: 1.04;
+  letter-spacing: 0;
+}
+
+/* a saved Armenian or Russian page stays hidden until it has rendered in that language */
+html.i18n-wait body {
+  visibility: hidden;
+  animation: i18n-reveal 0s linear 1.5s forwards;
+}
+@keyframes i18n-reveal {
+  to {
+    visibility: visible;
+  }
+}
+
+/*
+ * Jersey lighting. --a is the jersey's turn; --nl and --nr are the way the torso faces at a
+ * panel's left and right edges, --n a flat panel's angle, all in degrees. The light comes from
+ * the front left. Browsers without trig functions keep the flat colours.
+ */
+.jersey-shade {
+  opacity: 0;
+  opacity: calc(0.55 * (1 - max(0, cos(calc((var(--a, 0) + var(--n, 0) + 28) * 1deg)))));
+}
+.jersey-stop-l {
+  stop-opacity: 0;
+  stop-opacity: calc(0.55 * (1 - max(0, cos(calc((var(--a, 0) + var(--nl, 0) + 28) * 1deg)))));
+}
+.jersey-stop-r {
+  stop-opacity: 0;
+  stop-opacity: calc(0.55 * (1 - max(0, cos(calc((var(--a, 0) + var(--nr, 0) + 28) * 1deg)))));
+}
+.jersey-glint-l {
+  stop-opacity: 0;
+  stop-opacity: calc(0.22 * pow(max(0, cos(calc((var(--a, 0) + var(--nl, 0) + 14) * 1deg))), 12));
+}
+.jersey-glint-r {
+  stop-opacity: 0;
+  stop-opacity: calc(0.22 * pow(max(0, cos(calc((var(--a, 0) + var(--nr, 0) + 14) * 1deg))), 12));
 }

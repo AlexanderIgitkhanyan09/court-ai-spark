@@ -1,188 +1,383 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Award, Flame, Medal, Target, Trophy, Zap } from "lucide-react";
+import { useState } from "react";
+import { Award, Flame, Lock, Medal, Target, Trophy, Zap } from "lucide-react";
+import { toast } from "sonner";
 
-import avatar from "@/assets/player-avatar.jpg";
-import { AppSidebar } from "@/components/court-time/app-sidebar";
-import { Badge } from "@/components/ui/badge";
+import { Jersey } from "@/components/court-time/jersey";
+import { SiteHeader } from "@/components/court-time/site-header";
+import { SkillRadar } from "@/components/court-time/skill-radar";
+import { SwitchPill } from "@/components/court-time/switch-pill";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { useI18n, type L } from "@/i18n";
+import { ME_ID, players, regionName } from "@/lib/armenia";
+import { courtById } from "@/lib/courts";
+import { ME } from "@/lib/player";
+import { stature, useUnits } from "@/lib/prefs";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({
     meta: [
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { title: "Player Profile — CourtTime" },
+      { title: "Player profile — CourtTime" },
       {
         name: "description",
         content:
-          "View your CourtTime player profile: tier badge, skill attributes, match history with scores and unlocked achievements.",
+          "A CourtTime player profile: tier, skill ratings, recent games with scores, and badges earned on court.",
       },
-      { property: "og:title", content: "Player Profile — CourtTime" },
+      { property: "og:title", content: "Player profile — CourtTime" },
       {
         property: "og:description",
-        content: "Tier rank, skill attributes, match history and achievements.",
+        content: "Tier, skill ratings, recent games and badges.",
       },
     ],
   }),
   component: Profile,
 });
 
-const attributes = [
-  { name: "Shooting", value: 84 },
-  { name: "Speed", value: 78 },
-  { name: "Vertical", value: 71 },
-  { name: "Defense", value: 66 },
-  { name: "Playmaking", value: 80 },
-  { name: "Stamina", value: 74 },
+const ATTRS = ["shooting", "speed", "vertical", "defense", "playmaking", "stamina"] as const;
+const RATINGS: Record<(typeof ATTRS)[number], number> = {
+  shooting: 95,
+  speed: 92,
+  vertical: 88,
+  defense: 86,
+  playmaking: 94,
+  stamina: 90,
+};
+/** average of the rest of the all-Armenia top ten */
+const TOP_TEN_AVERAGE = [82, 80, 78, 79, 80, 81];
+
+const matches: {
+  opp: L;
+  date: Date;
+  court: string;
+  us: number;
+  them: number;
+  pts: number;
+  ast: number;
+  reb: number;
+}[] = [
+  {
+    opp: { en: "Kentron Kings", hy: "Կենտրոնի արքաներ", ru: "Короли Кентрона" },
+    date: new Date(2026, 11, 1),
+    court: "c1",
+    us: 96,
+    them: 81,
+    pts: 38,
+    ast: 11,
+    reb: 6,
+  },
+  {
+    opp: { en: "Nor Nork Runners", hy: "Նոր Նորքի վազորդներ", ru: "Бегуны Нор Норка" },
+    date: new Date(2026, 10, 25),
+    court: "c2",
+    us: 89,
+    them: 84,
+    pts: 31,
+    ast: 9,
+    reb: 7,
+  },
+  {
+    opp: { en: "Komitas Fives", hy: "Կոմիտասի հնգյակ", ru: "Пятёрка Комитаса" },
+    date: new Date(2026, 10, 18),
+    court: "c3",
+    us: 102,
+    them: 77,
+    pts: 42,
+    ast: 12,
+    reb: 5,
+  },
+  {
+    opp: { en: "Malatia Bigs", hy: "Մալաթիայի հսկաներ", ru: "Гиганты Малатии" },
+    date: new Date(2026, 10, 14),
+    court: "c5",
+    us: 78,
+    them: 80,
+    pts: 27,
+    ast: 8,
+    reb: 9,
+  },
+  {
+    opp: { en: "Arabkir Night Crew", hy: "Արաբկիրի գիշերային թիմ", ru: "Ночная команда Арабкира" },
+    date: new Date(2026, 10, 7),
+    court: "c1",
+    us: 104,
+    them: 96,
+    pts: 35,
+    ast: 10,
+    reb: 4,
+  },
 ];
 
-const matches = [
-  { opp: "Harbor Hawks", score: "88 – 81", result: "W", line: "24 pts · 7 ast · 5 reb" },
-  { opp: "Eastside Kings", score: "72 – 79", result: "L", line: "18 pts · 4 ast · 6 reb" },
-  { opp: "Skyline Runners", score: "94 – 70", result: "W", line: "31 pts · 9 ast · 3 reb" },
-  { opp: "Iron Rim Crew", score: "65 – 68", result: "L", line: "12 pts · 6 ast · 8 reb" },
-  { opp: "Neon Vipers", score: "101 – 96", result: "W", line: "27 pts · 5 ast · 4 reb" },
-];
-
-const achievements = [
-  { icon: Trophy, title: "Season MVP", note: "Spring league 2026" },
-  { icon: Target, title: "Sniper", note: "50 threes in 10 games" },
-  { icon: Zap, title: "Speed Demon", note: "Hit 18+ mph" },
-  { icon: Medal, title: "Iron Man", note: "30 sessions logged" },
-  { icon: Flame, title: "Hot Streak", note: "5 wins in a row" },
-  { icon: Award, title: "Gold Tier", note: "Reached Gold II" },
+const badges: { icon: typeof Trophy; title: L; note: L; earned: boolean }[] = [
+  {
+    icon: Trophy,
+    title: { en: "Season MVP", hy: "Մրցաշրջանի MVP", ru: "MVP сезона" },
+    note: { en: "Autumn league 2026", hy: "Աշնանային լիգա 2026", ru: "Осенняя лига 2026" },
+    earned: true,
+  },
+  {
+    icon: Target,
+    title: { en: "Sniper", hy: "Դիպուկահար", ru: "Снайпер" },
+    note: {
+      en: "50 threes in 10 games",
+      hy: "50 եռակետանոց 10 խաղում",
+      ru: "50 трёхочковых за 10 игр",
+    },
+    earned: true,
+  },
+  {
+    icon: Zap,
+    title: { en: "Quick feet", hy: "Արագ ոտքեր", ru: "Быстрые ноги" },
+    note: {
+      en: "Hit 29 km/h on camera",
+      hy: "29 կմ/ժ տեսախցիկի առջև",
+      ru: "29 км/ч под камерой",
+    },
+    earned: true,
+  },
+  {
+    icon: Medal,
+    title: { en: "Regular", hy: "Մշտական խաղացող", ru: "Завсегдатай" },
+    note: { en: "200 tracked hours", hy: "200 գրանցված ժամ", ru: "200 записанных часов" },
+    earned: true,
+  },
+  {
+    icon: Flame,
+    title: { en: "Hot streak", hy: "Թեժ շարք", ru: "Серия побед" },
+    note: { en: "14 wins in a row", hy: "14 հաղթանակ անընդմեջ", ru: "14 побед подряд" },
+    earned: true,
+  },
+  {
+    icon: Award,
+    title: { en: "Number one", hy: "Համար մեկ", ru: "Номер один" },
+    note: {
+      en: "Top of the all-Armenia table",
+      hy: "Համահայկական աղյուսակի առաջատար",
+      ru: "Первый в таблице всей Армении",
+    },
+    earned: true,
+  },
+  {
+    icon: Trophy,
+    title: { en: "Marz champion", hy: "Մարզի չեմպիոն", ru: "Чемпион марза" },
+    note: {
+      en: "Finished first in Yerevan",
+      hy: "Առաջին տեղ Երևանում",
+      ru: "Первое место в Ереване",
+    },
+    earned: true,
+  },
+  {
+    icon: Target,
+    title: { en: "Sixty", hy: "Վաթսուն", ru: "Шестьдесят" },
+    note: { en: "Score 60 in one game", hy: "60 միավոր մեկ խաղում", ru: "60 очков за игру" },
+    earned: false,
+  },
 ];
 
 function Profile() {
+  const [units, setUnits] = useUnits();
+  const [compare, setCompare] = useState<"me" | "top">("me");
+  const { t, tr, lang, num, shortDate } = useI18n();
+  const attributes = ATTRS.map((k) => ({ name: t.profile.attrs[k], value: RATINGS[k] }));
   const overall = Math.round(attributes.reduce((s, a) => s + a.value, 0) / attributes.length);
+  const rank =
+    [...players].sort((a, b) => b.points - a.points).findIndex((p) => p.id === ME_ID) + 1;
+  const earned = badges.filter((b) => b.earned).length;
+  const radarLabel = t.profile.skillsAria(
+    attributes.map((a) => `${a.name} ${a.value}`).join(", "),
+    compare === "top" ? t.profile.topAvgAria : null,
+  );
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success(t.profile.copied);
+    } catch {
+      toast.error(t.profile.copyFailed);
+    }
+  }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AppSidebar />
+    <div className="min-h-screen bg-background">
+      <SiteHeader />
 
-      <main className="min-w-0 flex-1 px-4 py-8 sm:px-8">
-        {/* Header card */}
-        <Card className="surface-panel glow-neon overflow-hidden">
-          <CardContent className="flex flex-wrap items-center gap-6 pt-6">
-            <img
-              src={avatar}
-              alt="Marcus Ellison"
-              width={640}
-              height={640}
-              loading="lazy"
-              className="size-28 rounded-2xl border border-border object-cover"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-3">
-                <h1 className="font-display text-3xl font-extrabold uppercase">Marcus Ellison</h1>
-                <Badge className="bg-[image:var(--gradient-ember)] text-ember-foreground">
-                  Gold II
-                </Badge>
+      <main className="mx-auto max-w-[1240px] px-5 pt-10 pb-20 sm:px-8 lg:pt-14">
+        {/* identity */}
+        <section className="grid items-center gap-8 border-b-2 border-line-strong pb-10 sm:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)_auto] lg:gap-12">
+          <Jersey surname={ME.surname} name={tr(ME.name)} number={ME.number} chest="Yerevan" />
+          <div className="min-w-0">
+            <h1 className="text-[clamp(52px,6.5vw,92px)]">{tr(ME.name)}</h1>
+            <p className="mt-3 text-muted-foreground">
+              {t.profile.lede(
+                tr(ME.position),
+                stature(ME.heightCm, units, t.common.unit),
+                tr(ME.home),
+                regionName(ME.region, lang),
+                ME.sessions,
+              )}
+            </p>
+            <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-3">
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">{t.profile.record}</dt>
+                <dd className="num text-[30px] leading-none">
+                  {ME.record.w}–{ME.record.l}
+                </dd>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Guard · 6'2" · Brooklyn · 142 tracked sessions
-              </p>
-              <div className="mt-4 flex flex-wrap gap-6 text-sm">
-                <span>
-                  <span className="text-muted-foreground">Record </span>
-                  <span className="font-semibold">38–17</span>
-                </span>
-                <span>
-                  <span className="text-muted-foreground">PPG </span>
-                  <span className="font-semibold">22.4</span>
-                </span>
-                <span>
-                  <span className="text-muted-foreground">Region rank </span>
-                  <span className="font-semibold text-ember">#128</span>
-                </span>
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">{t.profile.ppg}</dt>
+                <dd className="num text-[30px] leading-none">{num(ME.ppg)}</dd>
               </div>
-            </div>
-            <div className="text-center">
-              <p className="font-display text-5xl font-extrabold text-gradient-neon">{overall}</p>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Overall</p>
-              <Button variant="glass" size="sm" className="mt-3">
-                Share profile
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">{t.profile.inArmenia}</dt>
+                <dd className="num text-[30px] leading-none text-ball-ink">#{rank}</dd>
+              </div>
+              <div className="flex flex-col-reverse">
+                <dt className="text-[13px] text-muted-foreground">{t.profile.tier}</dt>
+                <dd className="num text-[30px] leading-none">{tr(ME.tier)}</dd>
+              </div>
+            </dl>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Button variant="glass" size="sm" onClick={share}>
+                {t.profile.copy}
               </Button>
+              <SwitchPill
+                size="sm"
+                label={t.profile.heightUnits}
+                value={units}
+                onChange={setUnits}
+                options={[
+                  { value: "metric", label: t.profile.cm },
+                  { value: "imperial", label: t.profile.ftIn },
+                ]}
+              />
             </div>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="hidden text-center lg:block">
+            <div className="grid size-40 place-items-center rounded-full border-[6px] border-ball">
+              <div>
+                <p className="num text-[72px] leading-[0.85]">{overall}</p>
+                <p className="text-[13px] text-muted-foreground">{t.profile.overall}</p>
+              </div>
+            </div>
+          </div>
+        </section>
 
-        <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1.1fr]">
-          {/* Attributes */}
-          <Card className="surface-panel">
-            <CardHeader>
-              <CardTitle className="font-display uppercase">Skill Attributes</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {attributes.map((a) => (
-                <div key={a.name}>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">{a.name}</span>
-                    <span className="font-semibold">{a.value}</span>
-                  </div>
-                  <Progress value={a.value} className="mt-2 h-2" />
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+        <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+          {/* skills */}
+          <section>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h2 className="text-[40px]">{t.profile.skills}</h2>
+              <SwitchPill
+                size="sm"
+                label={t.profile.compare}
+                value={compare}
+                onChange={setCompare}
+                options={[
+                  { value: "me", label: t.profile.justMe },
+                  { value: "top", label: t.profile.vsTop },
+                ]}
+              />
+            </div>
+            <div className="mt-4">
+              <SkillRadar
+                attrs={attributes}
+                compare={compare === "top" ? TOP_TEN_AVERAGE : undefined}
+                label={radarLabel}
+              />
+            </div>
+            <p className="mt-2 flex flex-wrap gap-5 text-[13px] text-muted-foreground">
+              <span className="flex items-center gap-2">
+                <span className="inline-block h-[3px] w-6 rounded bg-ball" /> {tr(ME.first)}
+              </span>
+              {compare === "top" && (
+                <span className="flex items-center gap-2">
+                  <span className="inline-block w-6 border-t-2 border-dashed border-marker" />{" "}
+                  {t.profile.topAvg}
+                </span>
+              )}
+            </p>
+          </section>
 
-          {/* Match history */}
-          <Card className="surface-panel">
-            <CardHeader>
-              <CardTitle className="font-display uppercase">Match History</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {matches.map((m) => (
-                <div
-                  key={m.opp}
-                  className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-4 py-3"
-                >
-                  <div className="flex items-center gap-3">
+          {/* games */}
+          <section>
+            <h2 className="text-[40px]">{t.profile.recent}</h2>
+            <ol className="mt-4 border-t-2 border-line-strong">
+              {matches.map((m) => {
+                const won = m.us > m.them;
+                return (
+                  <li
+                    key={m.opp.en}
+                    className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-4 border-b border-line py-3.5"
+                  >
                     <span
-                      className={`grid size-9 place-items-center rounded-lg font-display font-bold ${
-                        m.result === "W"
-                          ? "bg-success/15 text-success"
-                          : "bg-destructive/15 text-destructive"
-                      }`}
+                      className={cn(
+                        "num grid size-10 place-items-center rounded-full text-[20px]",
+                        won ? "bg-ball text-ember-foreground" : "border-2 border-line-strong",
+                      )}
                     >
-                      {m.result}
+                      <span className="sr-only">{won ? t.profile.win : t.profile.loss}</span>
+                      <span aria-hidden="true">{won ? t.profile.w : t.profile.l}</span>
                     </span>
-                    <div>
-                      <p className="text-sm font-semibold">vs {m.opp}</p>
-                      <p className="text-xs text-muted-foreground">{m.line}</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{tr(m.opp)}</p>
+                      <p className="truncate text-[13px] text-muted-foreground">
+                        {t.profile.gameLine(
+                          shortDate(m.date),
+                          tr(courtById(m.court).name),
+                          m.pts,
+                          m.ast,
+                          m.reb,
+                        )}
+                      </p>
                     </div>
-                  </div>
-                  <span className="font-display text-lg font-bold">{m.score}</span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+                    <p className="num text-[30px] leading-none">
+                      <span className={won ? "" : "text-muted-foreground"}>{m.us}</span>
+                      <span className="mx-1 text-muted-foreground">–</span>
+                      <span className={won ? "text-muted-foreground" : ""}>{m.them}</span>
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
         </div>
 
-        {/* Achievements */}
-        <Card className="surface-panel mt-6">
-          <CardHeader>
-            <CardTitle className="font-display uppercase">Achievements</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {achievements.map((a) => (
-              <div
-                key={a.title}
-                className="interactive-card flex items-center gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3"
-              >
-                <span className="grid size-10 place-items-center rounded-xl bg-ember/15 text-ember">
-                  <a.icon className="size-5" />
+        {/* badges */}
+        <section className="mt-16">
+          <h2 className="text-[40px]">{t.profile.badges}</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {t.profile.badgesCount(earned, badges.length - earned)}
+          </p>
+          <ul className="mt-8 grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4 lg:grid-cols-8">
+            {badges.map((b) => (
+              <li key={b.title.en} className="text-center">
+                <span
+                  className={cn(
+                    "mx-auto grid size-20 place-items-center rounded-full",
+                    b.earned
+                      ? "border-[3px] border-ball text-ball-ink outline-2 outline-offset-4 outline-line-strong outline-dashed"
+                      : "border-2 border-dashed border-line-strong text-muted-foreground",
+                  )}
+                >
+                  {b.earned ? (
+                    <b.icon className="size-8" aria-hidden="true" />
+                  ) : (
+                    <Lock className="size-6" aria-hidden="true" />
+                  )}
                 </span>
-                <div>
-                  <p className="text-sm font-semibold">{a.title}</p>
-                  <p className="text-xs text-muted-foreground">{a.note}</p>
-                </div>
-              </div>
+                <p
+                  className={cn("mt-4 text-sm font-semibold", !b.earned && "text-muted-foreground")}
+                >
+                  {tr(b.title)}
+                </p>
+                <p className="text-[13px] text-muted-foreground">{tr(b.note)}</p>
+              </li>
             ))}
-          </CardContent>
-        </Card>
+          </ul>
+        </section>
       </main>
     </div>
   );

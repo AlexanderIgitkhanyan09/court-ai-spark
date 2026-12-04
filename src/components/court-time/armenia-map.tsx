@@ -1,9 +1,22 @@
+import { useI18n } from "@/i18n";
 import { regions, type RegionId } from "@/lib/armenia";
 import shapes from "@/lib/armenia-map-shapes.json";
 
-export function ArmeniaMap({ active, onSelect }: { active: RegionId; onSelect: (id: RegionId) => void }) {
+export function ArmeniaMap({
+  active,
+  onSelect,
+}: {
+  active: RegionId;
+  onSelect: (id: RegionId) => void;
+}) {
+  const { t, tr } = useI18n();
   return (
-    <svg viewBox="40 40 940 940" className="mx-auto h-full max-h-[420px] w-full" role="group" aria-label="Map of Armenia">
+    <svg
+      viewBox="40 40 940 940"
+      className="mx-auto h-full max-h-[420px] w-full"
+      role="group"
+      aria-label={t.map.label}
+    >
       {regions.map((r) => {
         const on = r.id === active;
         const shape = shapes.find((s) => s.id === r.id);
@@ -14,7 +27,7 @@ export function ArmeniaMap({ active, onSelect }: { active: RegionId; onSelect: (
             d={shape.d}
             role="button"
             tabIndex={0}
-            aria-label={r.name}
+            aria-label={tr(r.name)}
             aria-pressed={on}
             onClick={() => onSelect(r.id)}
             onMouseEnter={() => onSelect(r.id)}
@@ -26,12 +39,12 @@ export function ArmeniaMap({ active, onSelect }: { active: RegionId; onSelect: (
               }
             }}
             className={`cursor-pointer stroke-background outline-none transition-colors motion-reduce:transition-none ${
-              on ? "fill-ember" : "fill-primary/25 hover:fill-primary/50 focus:fill-primary/50"
+              on ? "fill-ball" : "fill-marker/10 hover:fill-marker/25 focus:fill-marker/25"
             }`}
             strokeWidth={2}
             strokeLinejoin="round"
           >
-            <title>{r.name}</title>
+            <title>{tr(r.name)}</title>
           </path>
         );
       })}
@@ -49,9 +62,9 @@ export function ArmeniaMap({ active, onSelect }: { active: RegionId; onSelect: (
               paintOrder="stroke"
               strokeWidth={3}
               strokeLinejoin="round"
-              className={`fill-foreground font-sans font-semibold ${r.id === "yerevan" ? "text-[12px]" : "text-[15px]"} ${active === r.id ? "stroke-ember" : "stroke-background"}`}
+              className={`font-sans font-semibold ${r.id === "yerevan" ? "text-[13px]" : "text-[16px]"} ${active === r.id ? "fill-[var(--c-marker)] stroke-ball" : "fill-foreground stroke-background"}`}
             >
-              {r.name}
+              {tr(r.name)}
             </text>
           );
         })}
